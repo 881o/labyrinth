@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f4f1ea" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#14120e" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="CloudflareのAI Labyrinth（AIクローラーをおとりページの迷宮に誘い込む仕組み）を体験できるデモ。">
+  <title>AIラビリンス体験デモ</title>
+  <link rel="icon" type="image/png" href="image/icon.png">
+  <link rel="apple-touch-icon" href="image/icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <script src="content.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+    <div class="wrap">
+
+      <div class="intro">
+        <span class="tag">CLOUDFLARE の対AIクローラー防衛</span>
+        <h1>AIラビリンスは、<br />ボットを<span class="hl">出口のない迷宮</span>に<br />閉じ込める仕組み</h1>
+        <p>AIの学習データ集めなどに使われるクローラー（自動巡回ボット）は、サイトのページを次々と読み込んでいきます。AIラビリンスはその性質を逆手に取り、<strong>AIが生成した「もっともらしいおとりページ」を次々にリンクでつなぎ</strong>、ボットをその中でさまよわせ続けます。</p>
+        <p>ボットは本物のコンテンツにたどり着けないまま、時間と計算資源を浪費。下のデモで、<strong>ボットになったつもりで迷宮に入って</strong>みてください。</p>
+      </div>
+
+      <!-- ======= DEMO ======= -->
+      <div class="demo" id="demo">
+        <div class="demo-head">
+          <div class="view-tabs" role="group" aria-label="視点の切り替え">
+            <button type="button" id="tabBot" aria-pressed="true">ボットの視点</button>
+            <button type="button" id="tabHuman" aria-pressed="false">人間の視点</button>
+          </div>
+          <div class="spacer"></div>
+          <label class="speed-ctl">巡回速度
+            <input type="range" id="speed" min="1" max="10" value="4" aria-label="巡回速度" />
+          </label>
+          <button type="button" class="reset-btn" id="resetBtn">最初から</button>
+          <button type="button" class="run-btn" id="runBtn">クローラーを放つ</button>
+        </div>
+
+        <div class="stage">
+          <div class="browser">
+            <div class="browser-bar">
+              <span class="dots"><i></i><i></i><i></i></span>
+              <span class="urlbar mono" id="urlbar">https://<b>example-blog.jp</b>/</span>
+            </div>
+            <div class="page-view" id="pageView">
+              <div class="site-name">EXAMPLE BLOG — 暮らしと技術の読みもの</div>
+              <h2 id="pgTitle">トップページ</h2>
+              <div class="meta" id="pgMeta">ようこそ。気になる記事からどうぞ。</div>
+              <div id="pgBody"></div>
+              <div class="links-head">このページのリンク</div>
+              <ul class="fake-links" id="pgLinks"></ul>
+            </div>
+            <div class="human-note" id="humanNote">
+              <b>人間には迷宮は見えません。</b>偽ページへのリンクはスタイルや属性で隠され、偽ページ側には検索エンジンに登録させない指定があるため、通常の閲覧やSEOには影響しません。人間は本物のページだけを普通に読めます。
+            </div>
+          </div>
+
+          <div class="side">
+            <div class="stats">
+              <div class="stat"><div class="k">さまよったページ数</div><div class="v" id="stPages">0</div></div>
+              <div class="stat"><div class="k">迷宮の深度</div><div class="v" id="stDepth">0 <small>階層</small></div></div>
+              <div class="stat"><div class="k">浪費した時間（ボット換算）</div><div class="v" id="stTime">0<small>秒</small></div></div>
+              <div class="stat"><div class="k">推定消費トークン</div><div class="v hot" id="stTokens">0</div></div>
+              <div class="stat"><div class="k">出口までの距離</div><div class="v hot">不明</div></div>
+              <div class="stat"><div class="k">本物コンテンツへの到達</div><div class="v">0 <small>件</small></div></div>
+            </div>
+            <div class="maze-box">
+              <div class="k"><span>ボットの移動軌跡</span><span class="exit-label">★ 出口 … 存在しない</span></div>
+              <canvas id="maze" role="img" aria-label="ボットが迷路の中をさまよう軌跡"></canvas>
+            </div>
+            <div class="log mono" id="log" role="log" aria-live="off" aria-label="巡回ログ" tabindex="0"></div>
+          </div>
+        </div>
+
+        <div class="demo-foot">
+          <span><b>深度</b>＝トップから何階層奥に進んだか</span>
+          <span><b>トークン</b>＝読み込んだ偽ページをAIが処理する量の目安</span>
+          <span>止めても記録は消えず、再開すれば続きからさまよい続けます</span>
+        </div>
+      </div>
+
+      <!-- ======= HOW IT WORKS ======= -->
+      <section class="block">
+        <h2>仕組み：4つのステップ</h2>
+        <p class="lead">AIラビリンスは Cloudflare が2025年3月に発表した機能で、サイト管理者が任意で有効化します。大まかな流れはこうです。</p>
+        <div class="steps">
+          <div class="step">
+            <span class="num">STEP 1</span>
+            <h3>クローラーを検知</h3>
+            <p>アクセスのパターンや指紋（フィンガープリント）から、AI向けのデータ収集ボットらしい動きを見分けます。</p>
+          </div>
+          <div class="step">
+            <span class="num">STEP 2</span>
+            <h3>見えないリンクで誘導</h3>
+            <p>ページ内に、人間の目には見えず検索エンジンも辿らない（nofollow付き）リンクを仕込みます。リンクを機械的に全部辿るボットだけが踏みます。</p>
+          </div>
+          <div class="step">
+            <span class="num">STEP 3</span>
+            <h3>偽ページを無限生成</h3>
+            <p>リンク先は、AIであらかじめ生成しておいたおとりページ。内容は科学的事実に基づきますが、そのサイトとは無関係です。中には次のおとりページへのリンクが並びます。</p>
+          </div>
+          <div class="step">
+            <span class="num">STEP 4</span>
+            <h3>資源を消耗させる</h3>
+            <p>ボットは迷宮を巡回し続け、サーバーへのリクエスト・帯域・AIの処理コストを浪費。集まるのはサイト本来の内容とは無関係なデータなので、収集の目的も果たせません。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ======= COMPARE ======= -->
+      <section class="block">
+        <h2>ボットと人間で、見える世界が違う</h2>
+        <p class="lead">同じサイトにアクセスしても、ボットと人間では体験がまったく異なります。</p>
+        <div class="compare">
+          <div class="cmp bot">
+            <h3>AIクローラー（ボット）</h3>
+            <ul>
+              <li>見えないリンクを踏んで<b>迷宮に侵入</b></li>
+              <li>偽ページ同士が無限にリンクし、<b>出口がない</b></li>
+              <li>巡回するほど<b>時間とコストを浪費</b></li>
+              <li>集めたのは<b>サイトと無関係なページ</b>だけ</li>
+              <li>動きが通常と違うため、<b>クローラーの特定材料</b>にもなる</li>
+            </ul>
+          </div>
+          <div class="cmp human">
+            <h3>人間と正規の検索エンジン</h3>
+            <ul>
+              <li>偽リンクは<b>画面に表示されない</b></li>
+              <li><b>nofollow</b>により検索エンジンは辿らない</li>
+              <li>本物のページが<b>通常通り高速に表示</b>される</li>
+              <li>サイトの<b>SEO評価にも影響しない</b>設計</li>
+              <li>迷宮の存在に<b>気づくことすらない</b></li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- ======= NOTES ======= -->
+      <section class="block">
+        <h2>知っておきたいポイント</h2>
+        <div class="notes">
+          <ul>
+            <li><b>「ブロック」ではなく「消耗戦」</b>——単にアクセスを遮断するとボット側が回避策を進化させます。迷宮は「集めたつもりにさせる」ことで、相手のリソースとデータ品質の両方を削る発想です。</li>
+            <li><b>対象は無断で収集するAIクローラー</b>——サイト管理者がオプトイン（有効化を選択）して使う機能で、Cloudflare のネットワーク全体でボット検知の精度向上にも役立てられています。</li>
+            <li><b>このページは再現デモです</b>——実際のおとりページはAIで事前に生成・保存されたものです。このデモの数値は演出用の目安で、文章もパターンを組み合わせて再現しています。</li>
+          </ul>
+        </div>
+      </section>
+
+      <footer>
+        参考：Cloudflare 公式ブログ「AI Labyrinth」（2025年3月発表）—
+        <a href="https://blog.cloudflare.com/ai-labyrinth/" target="_blank" rel="noopener">blog.cloudflare.com/ai-labyrinth</a>
+      </footer>
+    </div>
+</body>
+</html>
