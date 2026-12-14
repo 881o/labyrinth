@@ -207,7 +207,7 @@
   function setRunning(next) {
     if (running === next) return;
     running = next;
-    els.run.textContent = next ? "巡回を止める" : "クローラーを放つ";
+    els.run.textContent = next ? "クローラーを停止" : "クローラーを放つ";
     els.run.classList.toggle("stop", next);
     if (next) log("クローラーを解放しました。巡回開始…", "ok");
     else log("巡回を一時停止（再開すれば続きからさまよいます）");
